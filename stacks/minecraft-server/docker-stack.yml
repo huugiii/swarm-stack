@@ -1,0 +1,40 @@
+version: "3.9"
+
+services:
+  server:
+    image: itzg/minecraft-server:latest
+    tty: true
+    stdin_open: true
+    ports:
+      - target: 25565
+        published: 25565
+        protocol: tcp
+        mode: host
+    environment:
+      EULA: "TRUE"
+      ICON: "/config/server-icon.png"
+    volumes:
+      - data:/data
+    configs:
+      - source: icon_v1
+        target: /config/server-icon.png
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+
+volumes:
+  data:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=10.10.0.2,nolock,soft,rw
+      device: :/srv/nfs/docker-volumes/minecraft/data
+
+configs:
+  icon_v1:
+    file: ./config/lakaz_64x64.png

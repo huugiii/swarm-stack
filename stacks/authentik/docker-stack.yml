@@ -1,0 +1,129 @@
+version: "3.9"
+
+services:
+  redis:
+    image: redis:latest
+    command:
+      - redis-server --save 20 1 --loglevel warning --requirepass file:///run/secrets/redis_password
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - network
+    ports:
+      - "6379:6379"
+    volumes:
+      - cache:/data
+    secrets:
+      - redis_password
+  server:
+    command: server
+    environment:
+      TZ: UTC
+      AUTHENTIK_POSTGRESQL__HOST: 10.10.0.1
+      AUTHENTIK_POSTGRESQL__NAME: file:///run/secrets/authentik_postgresql_db
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/authentik_postgresql_password
+      AUTHENTIK_POSTGRESQL__USER: file:///run/secrets/authentik_postgresql_user
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/authentik_secret_key
+    image: ghcr.io/goauthentik/server:2025.10.2
+    volumes:
+      - media:/media
+      - templates:/templates
+    depends_on:
+      - redis
+    networks:
+      - network
+      - traefik_network
+    deploy:
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.authentik.rule=Host(`auth.lakaz.co`)"
+        - "traefik.http.routers.authentik.entrypoints=websecure"
+        - "traefik.http.routers.authentik.tls=true"
+        - "traefik.http.routers.authentik.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.authentik.tls.domains[0].main=lakaz.co"
+        - "traefik.http.routers.authentik.tls.domains[0].sans=auth.lakaz.co"
+        - "traefik.http.routers.authentik.service=authentik@swarm"
+        - "traefik.http.services.authentik.loadbalancer.server.port=9000"
+    secrets:
+      - authentik_postgresql_db
+      - authentik_postgresql_password
+      - authentik_postgresql_user
+      - authentik_secret_key
+  worker:
+    command: worker
+    image: ghcr.io/goauthentik/server:2025.10.2
+    user: root
+    environment:
+      TZ: UTC
+      AUTHENTIK_REDIS__HOST: redis
+      AUTHENTIK_POSTGRESQL__HOST: 10.10.0.1
+      AUTHENTIK_POSTGRESQL__NAME: file:///run/secrets/authentik_postgresql_db
+      AUTHENTIK_POSTGRESQL__PASSWORD: file:///run/secrets/authentik_postgresql_password
+      AUTHENTIK_POSTGRESQL__USER: file:///run/secrets/authentik_postgresql_user
+      AUTHENTIK_SECRET_KEY: file:///run/secrets/authentik_secret_key
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - media:/media
+      - certs:/certs
+      - custom_templates:/templates
+    depends_on:
+      - redis
+    networks:
+      - network
+    secrets:
+      - authentik_postgresql_db
+      - authentik_postgresql_password
+      - authentik_postgresql_user
+      - authentik_secret_key
+
+volumes:
+  cache:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=10.10.0.1,nolock,soft,rw
+      device: :/srv/nfs/docker-volumes/authentik/cache
+  media:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=10.10.0.1,nolock,soft,rw
+      device: :/srv/nfs/docker-volumes/authentik/media
+  certs:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=10.10.0.1,nolock,soft,rw
+      device: :/srv/nfs/docker-volumes/authentik/certs
+  templates:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=10.10.0.1,nolock,soft,rw
+      device: :/srv/nfs/docker-volumes/authentik/media
+  custom_templates:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=10.10.0.1,nolock,soft,rw
+      device: :/srv/nfs/docker-volumes/authentik/templates
+
+networks:
+  network:
+    driver: overlay
+  traefik_network:
+    external: true
+
+secrets:
+  authentik_postgresql_db:
+    external: true
+  authentik_postgresql_user:
+    external: true
+  authentik_postgresql_password:
+    external: true
+  authentik_secret_key:
+    external: true

@@ -1,0 +1,82 @@
+version: "3.9"
+
+services:
+  proxy:
+    image: traefik:v3.6
+    ports:
+      - target: 80
+        published: 80
+        protocol: tcp
+        mode: host
+      - target: 443
+        published: 443
+        protocol: tcp
+        mode: host
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - network
+    environment:
+      - TRAEFIK_LOG=true
+      - TZ=UTC
+      - CLOUDFLARE_EMAIL_FILE=/run/secrets/cloudflare_email
+      - CLOUDFLARE_API_KEY_FILE=/run/secrets/cloudflare_api_key
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - certs:/var/traefik/certs/:rw
+    configs:
+      - source: config_v1
+        target: /etc/traefik/traefik.yml
+      - source: middlewares_v1
+        target: /etc/traefik/files/middlewares.yml
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.proxy.rule=Host(`admin.lakaz.co`) && PathPrefix(`/traefik`)"
+        - "traefik.http.routers.proxy.entrypoints=websecure"
+        - "traefik.http.routers.proxy.middlewares=security-headers@file"
+        - "traefik.http.routers.proxy.tls=true"
+        - "traefik.http.routers.proxy.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.proxy.tls.domains[0].main=lakaz.co"
+        - "traefik.http.routers.proxy.tls.domains[0].sans=admin.lakaz.co"
+        - "traefik.http.routers.proxy.service=api@internal"
+        - "traefik.http.services.proxy.loadbalancer.server.port=80"
+    secrets:
+      - cloudflare_email
+      - cloudflare_api_key
+
+secrets:
+  cloudflare_email:
+    external: true
+  cloudflare_api_key:
+    external: true
+
+configs:
+  config_v1:
+    file: ./config/traefik.yml
+  middlewares_v1:
+    file: ./config/files/middlewares.yml
+
+networks:
+  network:
+    driver: overlay
+    attachable: true
+
+volumes:
+  certs:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: addr=10.10.0.1,nolock,soft,rw
+      device: :/srv/nfs/docker-volumes/traefik/certs

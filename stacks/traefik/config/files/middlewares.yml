@@ -1,0 +1,18 @@
+---
+# Traefik Dynamic Middleware Configuration
+# This is watched by the traefik container and will be updated automatically when the file is changed.
+
+http:
+  middlewares:
+    # Security headers middleware
+    # Use in services labels: "traefik.http.routers.myservice.middlewares=security-headers@file"
+    security-headers:
+      headers:
+        frameDeny: true
+        browserXssFilter: true
+        contentTypeNosniff: true
+        sslRedirect: true
+        forceSTSHeader: true
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true

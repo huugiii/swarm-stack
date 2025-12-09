@@ -1,0 +1,41 @@
+version: "3.9"
+
+services:
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      - GF_AUTH_GENERIC_OAUTH_ENABLED=true
+      - GF_AUTH_GENERIC_OAUTH_NAME=Authentik
+      - GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP=true
+      - GF_AUTH_GENERIC_OAUTH_CLIENT_ID=${G_CLIENT_ID}
+      - GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET=${G_CLIENT_SECRET}
+      - GF_AUTH_GENERIC_OAUTH_SCOPES=openid email profile
+      - GF_AUTH_GENERIC_OAUTH_AUTH_URL=https://auth.lakaz.co/application/o/authorize/
+      - GF_AUTH_GENERIC_OAUTH_TOKEN_URL=https://auth.lakaz.co/application/o/token/
+      - GF_AUTH_GENERIC_OAUTH_API_URL=https://auth.lakaz.co/application/o/userinfo/
+    volumes:
+      - grafana_data:/var/lib/grafana
+    networks:
+      - web
+      - internal
+    deploy:
+      replicas: 1
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.grafana.rule=Host(`grafana.lakaz.co`)"
+        - "traefik.http.routers.grafana.entrypoints=websecure"
+        - "traefik.http.routers.grafana.tls=true"
+        - "traefik.http.routers.grafana.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.grafana.tls.domains[0].main=lakaz.co"
+        - "traefik.http.routers.grafana.tls.domains[0].sans=grafana.lakaz.co"
+        - "traefik.http.routers.grafana.service=grafana@swarm"
+        - "traefik.http.services.grafana.loadbalancer.server.port=80"
+
+volumes:
+  grafana_data:
+
+networks:
+  web:
+    external: true
+  internal:
+    driver: overlay
